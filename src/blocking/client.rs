@@ -121,6 +121,10 @@ impl ClientBuilder {
 
     /// Sets the `User-Agent` header to be used by this client.
     ///
+    /// By default, clients send a `User-Agent` of `reqwest/<version>`. Calling
+    /// this method overrides that default. To suppress the header entirely,
+    /// use [`ClientBuilder::no_user_agent`].
+    ///
     /// # Example
     ///
     /// ```rust
@@ -145,6 +149,15 @@ impl ClientBuilder {
         V::Error: Into<http::Error>,
     {
         self.with_inner(move |inner| inner.user_agent(value))
+    }
+
+    /// Remove the default `User-Agent` header so no `User-Agent` is sent.
+    ///
+    /// This clears any value previously set via [`ClientBuilder::user_agent`]
+    /// or [`ClientBuilder::default_headers`] and prevents the built-in default
+    /// (`reqwest/<version>`) from being sent.
+    pub fn no_user_agent(self) -> ClientBuilder {
+        self.with_inner(|inner| inner.no_user_agent())
     }
 
     /// Sets the default headers for every request.
@@ -363,9 +376,23 @@ impl ClientBuilder {
     ///
     /// # Note
     ///
-    /// Adding a proxy will disable the automatic usage of the "system" proxy.
+    /// Adding a proxy will disable the automatic usage of proxy configuration
+    /// from the environment.
     pub fn proxy(self, proxy: Proxy) -> ClientBuilder {
         self.with_inner(move |inner| inner.proxy(proxy))
+    }
+
+    /// Use proxy configuration from environment variables.
+    ///
+    /// This checks for values in `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and
+    /// `NO_PROXY`, as well as lowercase variants. If the `system-proxy` feature
+    /// is enabled, this also checks macOS and Windows system proxy settings when
+    /// environment variables are not set.
+    ///
+    /// By default, a `Client` does not use proxy configuration from the
+    /// environment.
+    pub fn env_config_proxy(self) -> ClientBuilder {
+        self.with_inner(move |inner| inner.env_config_proxy())
     }
 
     /// Clear all `Proxies`, so `Client` will use no proxy anymore.
@@ -374,7 +401,8 @@ impl ClientBuilder {
     /// To add a proxy exclusion list, use [Proxy::no_proxy()]
     /// on all desired proxies instead.
     ///
-    /// This also disables the automatic usage of the "system" proxy.
+    /// This also disables the automatic usage of proxy configuration from the
+    /// environment.
     pub fn no_proxy(self) -> ClientBuilder {
         self.with_inner(move |inner| inner.no_proxy())
     }

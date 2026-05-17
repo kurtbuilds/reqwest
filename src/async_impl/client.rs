@@ -181,7 +181,7 @@ struct Config {
     #[cfg(any(feature = "__native-tls", feature = "__rustls"))]
     identity: Option<Identity>,
     proxies: Vec<ProxyMatcher>,
-    auto_sys_proxy: bool,
+    auto_env_proxy: bool,
     redirect_policy: redirect::Policy,
     retry_policy: crate::retry::Builder,
     referer: bool,
@@ -287,6 +287,14 @@ impl ClientBuilder {
     pub fn new() -> Self {
         let mut headers: HeaderMap<HeaderValue> = HeaderMap::with_capacity(2);
         headers.insert(ACCEPT, HeaderValue::from_static("*/*"));
+        headers.insert(
+            USER_AGENT,
+            HeaderValue::from_static(concat!(
+                env!("CARGO_PKG_NAME"),
+                "/",
+                env!("CARGO_PKG_VERSION")
+            )),
+        );
 
         ClientBuilder {
             config: Config {
@@ -311,12 +319,12 @@ impl ClientBuilder {
                 #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
                 tcp_user_timeout: Some(Duration::from_secs(30)),
                 proxies: Vec::new(),
-                auto_sys_proxy: true,
+                auto_env_proxy: false,
                 redirect_policy: redirect::Policy::default(),
                 retry_policy: crate::retry::Builder::default(),
                 referer: true,
                 read_timeout: None,
-                timeout: None,
+                timeout: Some(Duration::from_secs(60)),
                 #[cfg(feature = "__tls")]
                 root_certs: Vec::new(),
                 #[cfg(feature = "__tls")]
@@ -422,7 +430,7 @@ impl ClientBuilder {
         }
 
         let mut proxies = config.proxies;
-        if config.auto_sys_proxy {
+        if config.auto_env_proxy {
             proxies.push(ProxyMatcher::system());
         }
         let proxies = Arc::new(proxies);
@@ -1127,6 +1135,10 @@ impl ClientBuilder {
 
     /// Sets the `User-Agent` header to be used by this client.
     ///
+    /// By default, clients send a `User-Agent` of `reqwest/<version>`. Calling
+    /// this method overrides that default. To suppress the header entirely,
+    /// use [`ClientBuilder::no_user_agent`].
+    ///
     /// # Example
     ///
     /// ```rust
@@ -1158,6 +1170,17 @@ impl ClientBuilder {
                 self.config.error = Some(crate::error::builder(e.into()));
             }
         };
+        self
+    }
+
+    /// Remove the default `User-Agent` header so no `User-Agent` is sent.
+    ///
+    /// This clears any value previously set via [`ClientBuilder::user_agent`]
+    /// or [`ClientBuilder::default_headers`] and prevents the built-in default
+    /// (`reqwest/<version>`) from being sent. Individual requests can still
+    /// supply their own `User-Agent` header.
+    pub fn no_user_agent(mut self) -> ClientBuilder {
+        self.config.headers.remove(USER_AGENT);
         self
     }
     /// Sets the default headers for every request.
@@ -1433,10 +1456,25 @@ impl ClientBuilder {
     ///
     /// # Note
     ///
-    /// Adding a proxy will disable the automatic usage of the "system" proxy.
+    /// Adding a proxy will disable the automatic usage of proxy configuration
+    /// from the environment.
     pub fn proxy(mut self, proxy: Proxy) -> ClientBuilder {
         self.config.proxies.push(proxy.into_matcher());
-        self.config.auto_sys_proxy = false;
+        self.config.auto_env_proxy = false;
+        self
+    }
+
+    /// Use proxy configuration from environment variables.
+    ///
+    /// This checks for values in `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and
+    /// `NO_PROXY`, as well as lowercase variants. If the `system-proxy` feature
+    /// is enabled, this also checks macOS and Windows system proxy settings when
+    /// environment variables are not set.
+    ///
+    /// By default, a `Client` does not use proxy configuration from the
+    /// environment.
+    pub fn env_config_proxy(mut self) -> ClientBuilder {
+        self.config.auto_env_proxy = true;
         self
     }
 
@@ -1446,10 +1484,11 @@ impl ClientBuilder {
     /// To add a proxy exclusion list, use [crate::proxy::Proxy::no_proxy()]
     /// on all desired proxies instead.
     ///
-    /// This also disables the automatic usage of the "system" proxy.
+    /// This also disables the automatic usage of proxy configuration from the
+    /// environment.
     pub fn no_proxy(mut self) -> ClientBuilder {
         self.config.proxies.clear();
-        self.config.auto_sys_proxy = false;
+        self.config.auto_env_proxy = false;
         self
     }
 
@@ -1460,7 +1499,7 @@ impl ClientBuilder {
     /// The timeout is applied from when the request starts connecting until the
     /// response body has finished. Also considered a total deadline.
     ///
-    /// Default is no timeout.
+    /// Default is 60 seconds.
     pub fn timeout(mut self, timeout: Duration) -> ClientBuilder {
         self.config.timeout = Some(timeout);
         self
