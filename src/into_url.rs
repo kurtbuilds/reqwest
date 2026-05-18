@@ -73,6 +73,15 @@ impl IntoUrlSealed for String {
     }
 }
 
+pub(crate) fn into_url_with_base<U: IntoUrl>(url: U, base_url: Option<&str>) -> crate::Result<Url> {
+    match base_url {
+        // Skipped when there is no base so that an already-parsed `Url` does
+        // not get formatted and reparsed.
+        Some(base_url) => format!("{}{}", base_url, url.as_str()).into_url(),
+        None => url.into_url(),
+    }
+}
+
 if_hyper! {
     pub(crate) fn try_uri(url: &Url) -> crate::Result<http::Uri> {
         url.as_str()
@@ -101,6 +110,47 @@ mod tests {
         assert_eq!(
             err.source().unwrap().to_string(),
             "URL scheme is not allowed"
+        );
+    }
+
+    #[test]
+    fn into_url_with_base_joins_relative_url() {
+        let url = into_url_with_base("users", Some("https://example.com/api/")).unwrap();
+
+        assert_eq!(url.as_str(), "https://example.com/api/users");
+    }
+
+    #[test]
+    fn into_url_with_base_appends_leading_slash_path() {
+        let url = into_url_with_base("/foo/bar", Some("https://localhost:5000/api/v1")).unwrap();
+
+        assert_eq!(url.as_str(), "https://localhost:5000/api/v1/foo/bar");
+    }
+
+    #[test]
+    fn into_url_with_base_appends_without_normalizing_slashes() {
+        let url = into_url_with_base("/users", Some("https://example.com/api/")).unwrap();
+
+        assert_eq!(url.as_str(), "https://example.com/api//users");
+    }
+
+    #[test]
+    fn into_url_with_base_keeps_query_a_query() {
+        let url =
+            into_url_with_base("users?source=feed_all_articles", Some("https://example.com/api/"))
+                .unwrap();
+
+        assert_eq!(url.path(), "/api/users");
+        assert_eq!(url.query(), Some("source=feed_all_articles"));
+    }
+
+    #[test]
+    fn into_url_without_base_rejects_relative_url() {
+        let err = into_url_with_base("users", None).unwrap_err();
+
+        assert_eq!(
+            err.source().unwrap().to_string(),
+            "relative URL without a base"
         );
     }
 

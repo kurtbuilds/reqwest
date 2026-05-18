@@ -8,6 +8,7 @@ use wasm_bindgen::prelude::{wasm_bindgen, UnwrapThrowExt as _};
 use wasm_bindgen::JsCast;
 
 use super::{AbortGuard, Request, RequestBuilder, Response};
+use crate::into_url::into_url_with_base;
 use crate::IntoUrl;
 
 #[wasm_bindgen]
@@ -122,7 +123,8 @@ impl Client {
     ///
     /// This method fails whenever supplied `Url` cannot be parsed.
     pub fn request<U: IntoUrl>(&self, method: Method, url: U) -> RequestBuilder {
-        let req = url.into_url().map(move |url| Request::new(method, url));
+        let req = into_url_with_base(url, self.config.base_url.as_deref())
+            .map(move |url| Request::new(method, url));
         RequestBuilder::new(self.clone(), req)
     }
 
@@ -329,6 +331,19 @@ impl ClientBuilder {
         })
     }
 
+    /// Sets a base URL to use when joining relative request URLs.
+    ///
+    /// Absolute URLs override the base URL. Relative URLs are appended directly
+    /// to the base URL.
+    pub fn base_url<U: IntoUrl>(mut self, url: U) -> ClientBuilder {
+        let base = url.as_str().to_owned();
+        if let Err(err) = url.into_url() {
+            self.config.error = Some(err);
+        }
+        self.config.base_url = Some(base);
+        self
+    }
+
     /// Sets the `User-Agent` header to be used by this client.
     ///
     /// By default, clients send a `User-Agent` of `reqwest/<version>`. Calling
@@ -374,6 +389,7 @@ impl Default for ClientBuilder {
 #[derive(Debug)]
 struct Config {
     headers: HeaderMap,
+    base_url: Option<String>,
     error: Option<crate::Error>,
 }
 
@@ -390,6 +406,7 @@ impl Default for Config {
         );
         Config {
             headers,
+            base_url: None,
             error: None,
         }
     }
@@ -397,6 +414,10 @@ impl Default for Config {
 
 impl Config {
     fn fmt_fields(&self, f: &mut fmt::DebugStruct<'_, '_>) {
+        if let Some(ref url) = self.base_url {
+            f.field("base_url", url);
+        }
+
         f.field("default_headers", &self.headers);
     }
 }
@@ -470,6 +491,17 @@ mod tests {
             "application/json",
             "request headers don't change client defaults"
         );
+    }
+
+    #[wasm_bindgen_test]
+    fn request_joins_base_url() {
+        let client = crate::Client::builder()
+            .base_url("https://api.example.com/v1")
+            .build()
+            .expect("client");
+        let req = client.get("/users").build().expect("request");
+
+        assert_eq!(req.url().as_str(), "https://api.example.com/v1/users");
     }
 
     #[wasm_bindgen_test]
