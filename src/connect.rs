@@ -338,6 +338,7 @@ where {
     }
 
     #[cfg(feature = "__rustls")]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new_rustls_tls<T>(
         mut http: HttpConnector,
         tls: rustls::ClientConfig,
@@ -513,7 +514,7 @@ enum Inner {
     Http(HttpConnector),
     #[cfg(feature = "__native-tls")]
     NativeTls(HttpConnector, TlsConnector),
-    #[cfg(any(feature = "__rustls"))]
+    #[cfg(feature = "__rustls")]
     RustlsTls {
         http: HttpConnector,
         tls: Arc<rustls::ClientConfig>,
